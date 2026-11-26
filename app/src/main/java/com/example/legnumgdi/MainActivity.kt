@@ -245,3 +245,56 @@ class MainActivity : AppCompatActivity() {
             val byte2 = requestMutByte(0x12) ?: 0
             val foundCodes = decodeMutDtc(byte1, byte2)
 
+val resultText = buildString {
+append("=== КОДЫ НЕИСПРАВНОСТЕЙ ===\n\n")
+if (foundCodes.isEmpty()) {
+append("Активных ошибок не обнаружено (00).\n")
+} else {
+for (code in foundCodes) {
+val desc = gdiDtcMap[code] ?: "Неизвестный код Mitsubishi"
+append("• Код $code: $desc\n")
+}
+}
+append("\n(Сырые байты: 0x11=${byte1}, 0x12=${byte2})\n")
+append("\nВозврат к датчикам через 4 сек...")
+}
+withContext(Dispatchers.Main) { tvData.text = resultText }
+delay(4000)
+startMutSession(skipInit = true)
+}
+}
+// Декодирование битовой маски ошибок MUT-II
+private fun decodeMutDtc(b1: Int, b2: Int): List {
+val codes = mutableListOf()
+// Таблица соответствия битов для ЭБУ 4G93
+val bitMapByte1 = listOf(11, 12, 13, 14, 15, 21, 22, 23)
+val bitMapByte2 = listOf(24, 25, 31, 36, 41, 44, 56, 64)
+for (i in 0..7) {
+if ((b1 and (1 shl i)) != 0) codes.add(bitMapByte1[i])
+if ((b2 and (1 shl i)) != 0) codes.add(bitMapByte2[i])
+}
+return codes
+}
+private fun clearDtcCodes() {
+lifecycleScope.launch(Dispatchers.IO) {
+pollingJob?.cancel()
+delay(100)
+val res = requestMutByte(0xFC.toByte())
+withContext(Dispatchers.Main) {
+tvData.text = if (res != null) {
+"Команда сброса ошибок (0xFC) выполнена!\nВозврат к датчикам через 3 сек..."
+} else {
+"Ошибка при сбросе кодов.\nВозврат к датчикам через 3 сек..."
+}
+}
+delay(3000)
+startMutSession(skipInit = true)
+}
+}
+override fun onDestroy() {
+super.onDestroy()
+pollingJob?.cancel()
+try { unregisterReceiver(usbReceiver) } catch (: Exception) {}
+try { serialPort?.close() } catch (: Exception) {}
+}
+}
