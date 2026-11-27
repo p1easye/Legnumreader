@@ -1,4 +1,4 @@
-package com.example.legnumgdi // Замените на имя вашего пакета
+package com.example.legnumgdi
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -28,12 +28,11 @@ class MainActivity : AppCompatActivity() {
 
     private val ACTION_USB_PERMISSION = "com.example.legnumgdi.USB_PERMISSION"
 
-    // Таблица параметров для 4G93 1.8 GDI (1997)
     private enum class GdiPid(val id: Byte, val title: String, val unit: String, val formula: (Int) -> Double) {
         RPM(0x21, "Обороты (RPM)", "об/мин", { it * 31.25 }),
         COOLANT_TEMP(0x10, "Темп. ОЖ", "°C", { it - 40.0 }),
         AIR_TEMP(0x3A, "Темп. воздуха", "°C", { it - 40.0 }),
-        FUEL_PRESSURE(0x14, "Давление ТНВД", "МПа", { it * 0.0195 }), // Норма GDI: 4.5 - 5.2 МПа
+        FUEL_PRESSURE(0x14, "Давление ТНВД", "МПа", { it * 0.0195 }),
         TPS(0x17, "Дроссель (TPS)", "%", { it * 100.0 / 255.0 }),
         INJECTOR_PW(0x29, "Впрыск форсунок", "мс", { it * 0.256 }),
         IGNITION_ADV(0x06, "УОЗ", "град", { it - 20.0 }),
@@ -45,7 +44,6 @@ class MainActivity : AppCompatActivity() {
         TARGET_IDLE(0x24, "Целевой ХХ", "об/мин", { it * 7.8125 })
     }
 
-    // Расшифровка кодов неисправностей Mitsubishi 4G93 GDI (MUT-II)
     private val gdiDtcMap = mapOf(
         11 to "Датчик кислорода (Лямбда-зонд)",
         12 to "Датчик массового расхода воздуха (ДМРВ)",
@@ -110,7 +108,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun findAndRequestUsb() {
         val manager = getSystemService(Context.USB_SERVICE) as UsbManager
-        // Ищем конкретно FTDI FT232RL
         val ftdiProber = UsbSerialProber(UsbSerialProber.getDefaultProbeTable().apply {
             addProduct(0x0403, 0x6001, FtdiSerialDriver::class.java)
         })
@@ -121,7 +118,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val device = drivers.device
+        val device = drivers.first().device
         if (!manager.hasPermission(device)) {
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
             val permissionIntent = PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION), flags)
@@ -137,9 +134,8 @@ class MainActivity : AppCompatActivity() {
         val connection = manager.openDevice(driver.device) ?: return
 
         try {
-            serialPort = driver.ports.apply {
+            serialPort = driver.ports.first().apply {
                 open(connection)
-                // FT232RL точно выставляет 15625 бод
                 setParameters(15625, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
                 dtr = true
                 rts = true
@@ -193,7 +189,6 @@ class MainActivity : AppCompatActivity() {
             val dummy = ByteArray(64)
             port.read(dummy, 50)
 
-            // FT232RL аппаратно удерживает линию Tx в 0 ровно 1800 мс (адрес 0x00 на 5 бод)
             port.setBreak(true)
             delay(1800)
             port.setBreak(false)
@@ -225,8 +220,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            if (totalRead == 2 && buffer == pid) {
-                buffer.toInt() and 0xFF
+            if (totalRead == 2 && buffer.get(0) == pid) {
+                buffer.get(1).toInt() and 0xFF
             } else {
                 null
             }
@@ -240,18 +235,17 @@ class MainActivity : AppCompatActivity() {
             pollingJob?.cancel()
             delay(100)
 
-            // В MUT-II активные ошибки лежат в регистрах 0x11 / 0x12 (или 0x00 / 0x01)
             val byte1 = requestMutByte(0x11) ?: 0
             val byte2 = requestMutByte(0x12) ?: 0
             val foundCodes = decodeMutDtc(byte1, byte2)
 
-val resultText = buildString {
-append("=== КОДЫ НЕИСПРАВНОСТЕЙ ===\n\n")
-if (foundCodes.isEmpty()) {
-append("Активных ошибок не обнаружено (00).\n")
-} else {
-for (code in foundCodes) {
-val desc = gdiDtcMap[code] ?: "Неизвестный код Mitsubishi"
+            val resultText = buildString {
+                append("=== КОДЫ НЕИСПРАВНОСТЕЙ ===\n\n")
+                if (foundCodes.isEmpty()) {
+                    append("Активных ошибок не обнаружено (00).\n")
+                } else {
+                    for (code in foundCodes) {
+                        val desc = gdiDtcMap.get(code) ?: "Неизвестный код Mitsubishi"
 append("• Код $code: $desc\n")
 }
 }
@@ -263,15 +257,13 @@ delay(4000)
 startMutSession(skipInit = true)
 }
 }
-// Декодирование битовой маски ошибок MUT-II
 private fun decodeMutDtc(b1: Int, b2: Int): List {
 val codes = mutableListOf()
-// Таблица соответствия битов для ЭБУ 4G93
 val bitMapByte1 = listOf(11, 12, 13, 14, 15, 21, 22, 23)
 val bitMapByte2 = listOf(24, 25, 31, 36, 41, 44, 56, 64)
 for (i in 0..7) {
-if ((b1 and (1 shl i)) != 0) codes.add(bitMapByte1[i])
-if ((b2 and (1 shl i)) != 0) codes.add(bitMapByte2[i])
+if ((b1 and (1 shl i)) != 0) codes.add(bitMapByte1.get(i))
+if ((b2 and (1 shl i)) != 0) codes.add(bitMapByte2.get(i))
 }
 return codes
 }
@@ -294,7 +286,7 @@ startMutSession(skipInit = true)
 override fun onDestroy() {
 super.onDestroy()
 pollingJob?.cancel()
-try { unregisterReceiver(usbReceiver) } catch (: Exception) {}
-try { serialPort?.close() } catch (: Exception) {}
+try { unregisterReceiver(usbReceiver) } catch (e: Exception) {}
+try { serialPort?.close() } catch (e: Exception) {}
 }
 }
