@@ -39,9 +39,29 @@ jobs:
           open("app/src/main/AndroidManifest.xml", "w").write("\n".join(lines))
 
           kt_path = "app/src/main/java/com/example/legnumgdi/MainActivity.kt"
-          kt_lines = open(kt_path).readlines()
-          new_lines = ["import androidx.appcompat.app.AppCompatActivity\n" if "AppCompatActivity" in l else l for l in kt_lines]
-          kt = "".join(new_lines)
+          kt = open(kt_path).read()
+          body = kt.split("class MainActivity", 1).pop()
+          imports = """package com.example.legnumgdi
+          import android.app.PendingIntent
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.hardware.usb.UsbDevice
+          import android.hardware.usb.UsbManager
+          import android.os.Build
+          import android.os.Bundle
+          import android.widget.Button
+          import android.widget.TextView
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.lifecycle.lifecycleScope
+          import com.hoho.android.usbserial.driver.FtdiSerialDriver
+          import com.hoho.android.usbserial.driver.UsbSerialPort
+          import com.hoho.android.usbserial.driver.UsbSerialProber
+          import kotlinx.coroutines.*
+          import java.io.IOException
+          class MainActivity"""
+          kt = imports + body
           kt = kt.replace("): ArrayList {", "): ArrayList<Int> {").replace("= ArrayList()", "= ArrayList<Int>()")
           kt = kt.replace("): List {", "): List<Int> {").replace("= mutableListOf()", "= mutableListOf<Int>()")
           kt = kt.replace("val device = drivers.device", "val device = drivers.first().device")
