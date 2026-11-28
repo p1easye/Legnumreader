@@ -10,13 +10,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Статус: Отключено"
-        android:textSize="16sp"
-        android:textStyle="bold" />
+        android:textSize="16sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
         android:orientation="horizontal">
 
         <Button
@@ -30,7 +28,6 @@
             android:id="@+id/btnReadDtc"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:text="Ошибки" />
 
@@ -38,22 +35,18 @@
             android:id="@+id/btnClearDtc"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:text="Сброс" />
     </LinearLayout>
 
     <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_marginTop="16dp">
+        android:layout_height="match_parent">
 
         <TextView
             android:id="@+id/tvData"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:text="Ожидание подключения к 4G93 GDI..."
-            android:textSize="15sp" />
+            android:text="Ожидание подключения..." />
     </ScrollView>
 </LinearLayout>
