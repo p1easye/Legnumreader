@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest, Layout and Crash Handler
+      - name: Fix Manifest, Layout and Kotlin
         run: |
           python3 -c '
           d = chr(46)
@@ -52,8 +52,39 @@ jobs:
 
           kt_path = "app/src/main/java/com/example/legnumgdi/MainActivity.kt"
           kt = open(kt_path).read()
-          kt = kt.replace("super.onCreate(savedInstanceState)", "super.onCreate(savedInstanceState)\n        Thread.setDefaultUncaughtExceptionHandler { _, e -> runOnUiThread { android.app.AlertDialog.Builder(this).setTitle(\"Ошибка\").setMessage(android.util.Log.getStackTraceString(e)).show() } }")
+          body = kt.split("private lateinit var tvStatus", 1).pop()
+          header = """package com.example.legnumgdi
+          import android.app.PendingIntent
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.hardware.usb.UsbDevice
+          import android.hardware.usb.UsbManager
+          import android.os.Build
+          import android.os.Bundle
+          import android.widget.Button
+          import android.widget.TextView
+          import androidx.appcompat.app.AppCompatActivity
+          import com.hoho.android.usbserial.driver.FtdiSerialDriver
+          import com.hoho.android.usbserial.driver.UsbSerialPort
+          import com.hoho.android.usbserial.driver.UsbSerialProber
+          import kotlinx.coroutines.*
+          import java.io.IOException
+
+          class MainActivity : AppCompatActivity() {
+              private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+              private lateinit var tvStatus"""
+          kt = header + body
+          kt = kt.replace("lifecycleScope.launch", "uiScope.launch")
           kt = kt.replace("RECEIVER_NOT_EXPORTED", "RECEIVER_EXPORTED")
+          kt = kt.replace("): ArrayList {", "): ArrayList<Int> {").replace("= ArrayList()", "= ArrayList<Int>()")
+          kt = kt.replace("): List {", "): List<Int> {").replace("= mutableListOf()", "= mutableListOf<Int>()")
+          kt = kt.replace("val device = drivers.device", "val device = drivers.first().device")
+          kt = kt.replace("serialPort = driver.ports.apply {", "serialPort = driver.ports.first().apply {")
+          kt = kt.replace("buffer == pid", "buffer.get(0) == pid")
+          kt = kt.replace("buffer.toInt()", "buffer.get(1).toInt()")
+          kt = kt.replace("catch (: Exception)", "catch (e: Exception)")
           open(kt_path, "w").write(kt)
           '
 
