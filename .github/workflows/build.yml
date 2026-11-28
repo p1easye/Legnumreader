@@ -40,8 +40,8 @@ jobs:
 
           kt_path = "app/src/main/java/com/example/legnumgdi/MainActivity.kt"
           kt = open(kt_path).read()
-          body = kt.split("class MainActivity", 1).pop()
-          imports = """package com.example.legnumgdi
+          body = kt.split("private lateinit var tvStatus", 1).pop()
+          header = """package com.example.legnumgdi
           import android.app.PendingIntent
           import android.content.BroadcastReceiver
           import android.content.Context
@@ -54,14 +54,17 @@ jobs:
           import android.widget.Button
           import android.widget.TextView
           import androidx.appcompat.app.AppCompatActivity
-          import androidx.lifecycle.lifecycleScope
           import com.hoho.android.usbserial.driver.FtdiSerialDriver
           import com.hoho.android.usbserial.driver.UsbSerialPort
           import com.hoho.android.usbserial.driver.UsbSerialProber
           import kotlinx.coroutines.*
           import java.io.IOException
-          class MainActivity"""
-          kt = imports + body
+
+          class MainActivity : AppCompatActivity() {
+              private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+              private lateinit var tvStatus"""
+          kt = header + body
+          kt = kt.replace("lifecycleScope.launch", "uiScope.launch")
           kt = kt.replace("): ArrayList {", "): ArrayList<Int> {").replace("= ArrayList()", "= ArrayList<Int>()")
           kt = kt.replace("): List {", "): List<Int> {").replace("= mutableListOf()", "= mutableListOf<Int>()")
           kt = kt.replace("val device = drivers.device", "val device = drivers.first().device")
