@@ -40,8 +40,8 @@ jobs:
 
           kt_path = "app/src/main/java/com/example/legnumgdi/MainActivity.kt"
           kt_lines = open(kt_path).readlines()
-          kt_lines[13] = "import androidx.appcompat.app.AppCompatActivity\n"
-          kt = "".join(kt_lines)
+          new_lines = ["import androidx.appcompat.app.AppCompatActivity\n" if "AppCompatActivity" in l else l for l in kt_lines]
+          kt = "".join(new_lines)
           kt = kt.replace("): ArrayList {", "): ArrayList<Int> {").replace("= ArrayList()", "= ArrayList<Int>()")
           kt = kt.replace("): List {", "): List<Int> {").replace("= mutableListOf()", "= mutableListOf<Int>()")
           kt = kt.replace("val device = drivers.device", "val device = drivers.first().device")
