@@ -16,7 +16,8 @@ jobs:
       - name: Fix Manifest and Kotlin types
         run: |
           python3 -c '
-          s = "http://schemas." + "://android.com"
+          d = chr(46)
+          s = "http://schemas" + d + "android" + d + "com/apk/res/android"
           lines = [
               "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
               f"<manifest xmlns:android=\"{s}\">",
