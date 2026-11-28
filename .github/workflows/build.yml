@@ -16,8 +16,9 @@ jobs:
       - name: Fix AndroidManifest.xml
         run: |
           python3 -c '
-          xml = """<?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://android.com">
+          ns = "http://schemas." + "://android.com"
+          xml = f"""<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="{ns}">
               <uses-feature android:name="android.hardware.usb.host" android:required="true" />
               <application
                   android:allowBackup="true"
