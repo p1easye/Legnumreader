@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest and Kotlin types
+      - name: Fix Manifest and Kotlin code
         run: |
           python3 -c '
           d = chr(46)
@@ -37,10 +37,18 @@ jobs:
               "</manifest>"
           ]
           open("app/src/main/AndroidManifest.xml", "w").write("\n".join(lines))
+
           kt_path = "app/src/main/java/com/example/legnumgdi/MainActivity.kt"
-          kt = open(kt_path).read()
+          kt_lines = open(kt_path).readlines()
+          kt_lines[13] = "import androidx.appcompat.app.AppCompatActivity\n"
+          kt = "".join(kt_lines)
           kt = kt.replace("): ArrayList {", "): ArrayList<Int> {").replace("= ArrayList()", "= ArrayList<Int>()")
           kt = kt.replace("): List {", "): List<Int> {").replace("= mutableListOf()", "= mutableListOf<Int>()")
+          kt = kt.replace("val device = drivers.device", "val device = drivers.first().device")
+          kt = kt.replace("serialPort = driver.ports.apply {", "serialPort = driver.ports.first().apply {")
+          kt = kt.replace("buffer == pid", "buffer.get(0) == pid")
+          kt = kt.replace("buffer.toInt()", "buffer.get(1).toInt()")
+          kt = kt.replace("catch (: Exception)", "catch (e: Exception)")
           open(kt_path, "w").write(kt)
           '
 
