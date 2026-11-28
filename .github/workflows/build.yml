@@ -174,148 +174,99 @@ jobs:
               private fun startMutSession(skipInit: Boolean = false) {
                   pollingJob?.cancel()
                   pollingJob = lifecycleScope.launch(Dispatchers.IO) {
-if (!skipInit) {
-withContext(Dispatchers.Main) { tvStatus.text = "Статус: 5-baud инициализация FT232RL..." }
-val initSuccess = performFiveBaudInit()
-if (!initSuccess) {
-withContext(Dispatchers.Main) {
-tvStatus.text = "Статус: ЭБУ не ответил (проверьте зажигание и 1-й пин)"
-}
-return@launch
-}
-}
-withContext(Dispatchers.Main) { tvStatus.text = "Статус: Онлайн | 4G93 1.8 GDI" }
-while (isActive) {
-val sb = StringBuilder()
-for (pid in GdiPid.values()) {
-val rawValue = requestMutByte(pid.id)
-if (rawValue != null) {
-val calculated = pid.formula(rawValue)
-sb.append(String.format("%-20s: %.2f %s\n", pid.title, calculated, pid.unit))
-} else {
-sb.append(String.format("%-20s: --\n", pid.title))
-}
-delay(12)
-}
-withContext(Dispatchers.Main) {
-tvData.text = sb.toString()
-}
-delay(120)
-}
-}
-}
-private suspend fun performFiveBaudInit(): Boolean {
-val port = serialPort ?: return false
-return try {
-val dummy = ByteArray(64)
-port.read(dummy, 50)
-port.setBreak(true)
-delay(1800)
-port.setBreak(false)
-delay(200)
-val response = ByteArray(10)
-val bytesRead = port.read(response, 1000)
-bytesRead > 0 && response.any { it == 0x55.toByte() }
-} catch (e: Exception) {
-false
-}
-}
-private fun requestMutByte(pid: Byte): Int? {
-val port = serialPort ?: return null
-return try {
-port.write(byteArrayOf(pid), 100)
-val buffer = ByteArray(2)
-var totalRead = 0
-val startTime = System.currentTimeMillis()
-while (totalRead < 2 && (System.currentTimeMillis() - startTime) < 150) {
-val chunk = ByteArray(2 - totalRead)
-val read = port.read(chunk, 50)
-if (read > 0) {
-System.arraycopy(chunk, 0, buffer, totalRead, read)
-totalRead += read
-}
-}
-if (totalRead == 2 && buffer.get(0) == pid) {
-buffer.get(1).toInt() and 0xFF
-} else {
-null
-}
-} catch (e: IOException) {
-null
-}
-}
-private fun readDtcCodes() {
-lifecycleScope.launch(Dispatchers.IO) {
-pollingJob?.cancel()
-delay(100)
-val byte1 = requestMutByte(0x11) ?: 0
-val byte2 = requestMutByte(0x12) ?: 0
-val foundCodes = decodeMutDtc(byte1, byte2)
-val resultText = buildString {
-append("=== КОДЫ НЕИСПРАВНОСТЕЙ ===\n\n")
-if (foundCodes.isEmpty()) {
-append("Активных ошибок не обнаружено (00).\n")
-} else {
-for (code in foundCodes) {
-val desc = gdiDtcMap.get(code) ?: "Неизвестный код Mitsubishi"
-append("• Код $code: $desc\n")
-}
-}
-append("\n(Сырые байты: 0x11=${byte1}, 0x12=${byte2})\n")
-append("\nВозврат к датчикам через 4 сек...")
-}
-withContext(Dispatchers.Main) { tvData.text = resultText }
-delay(4000)
-startMutSession(skipInit = true)
-}
-}
-private fun decodeMutDtc(b1: Int, b2: Int): ArrayList {
-val codes = ArrayList()
-val bitMapByte1 = listOf(11, 12, 13, 14, 15, 21, 22, 23)
-val bitMapByte2 = listOf(24, 25, 31, 36, 41, 44, 56, 64)
-for (i in 0..7) {
-if ((b1 and (1 shl i)) != 0) codes.add(bitMapByte1.get(i))
-if ((b2 and (1 shl i)) != 0) codes.add(bitMapByte2.get(i))
-}
-return codes
-}
-private fun clearDtcCodes() {
-lifecycleScope.launch(Dispatchers.IO) {
-pollingJob?.cancel()
-delay(100)
-val res = requestMutByte(0xFC.toByte())
-withContext(Dispatchers.Main) {
-tvData.text = if (res != null) {
-"Команда сброса ошибок (0xFC) выполнена!\nВозврат к датчикам через 3 сек..."
-} else {
-"Ошибка при сбросе кодов.\nВозврат к датчикам через 3 сек..."
-}
-}
-delay(3000)
-startMutSession(skipInit = true)
-}
-}
-override fun onDestroy() {
-super.onDestroy()
-pollingJob?.cancel()
-try { unregisterReceiver(usbReceiver) } catch (e: Exception) {}
-try { serialPort?.close() } catch (e: Exception) {}
-}
-}
-EOF
-- name: Set up JDK 17
-uses: actions/setup-java@v4
-with:
-java-version: '17'
-distribution: 'temurin'
-- name: Setup Gradle
-uses: gradle/actions/setup-gradle@v3
-with:
-gradle-version: '8.4'
-- name: Build Debug APK
-run: gradle assembleDebug
-- name: Upload APK
-uses: actions/upload-artifact@v4
-with:
-name: Legnum-4G93-GDI-Diagnostic
-path: app/build/outputs/apk/debug/app-debug.apk
+                      if (totalRead == 2 && buffer.get(0) == pid) {
+                          buffer.get(1).toInt() and 0xFF
+                      } else {
+                          null
+                      }
+                  } catch (e: IOException) {
+                      null
+                  }
+              }
+
+              private fun readDtcCodes() {
+                  lifecycleScope.launch(Dispatchers.IO) {
+                      pollingJob?.cancel()
+                      delay(100)
+
+                      val byte1 = requestMutByte(0x11) ?: 0
+                      val byte2 = requestMutByte(0x12) ?: 0
+                      val foundCodes = decodeMutDtc(byte1, byte2)
+
+                      val resultText = buildString {
+                          append("=== КОДЫ НЕИСПРАВНОСТЕЙ ===\n\n")
+                          if (foundCodes.isEmpty()) {
+                              append("Активных ошибок не обнаружено (00).\n")
+                          } else {
+                              for (code in foundCodes) {
+                                  val desc = gdiDtcMap.get(code) ?: "Неизвестный код Mitsubishi"
+                                  append("• Код $code: $desc\n")
+                              }
+                          }
+                          append("\n(Сырые байты: 0x11=${byte1}, 0x12=${byte2})\n")
+                          append("\nВозврат к датчикам через 4 сек...")
+                      }
+
+                      withContext(Dispatchers.Main) { tvData.text = resultText }
+                      delay(4000)
+                      startMutSession(skipInit = true)
+                  }
+              }
+
+              private fun decodeMutDtc(b1: Int, b2: Int): ArrayList<Int> {
+                  val codes = ArrayList<Int>()
+                  val bitMapByte1 = listOf(11, 12, 13, 14, 15, 21, 22, 23)
+                  val bitMapByte2 = listOf(24, 25, 31, 36, 41, 44, 56, 64)
+
+                  for (i in 0..7) {
+                      if ((b1 and (1 shl i)) != 0) codes.add(bitMapByte1.get(i))
+                      if ((b2 and (1 shl i)) != 0) codes.add(bitMapByte2.get(i))
+                  }
+                  return codes
+              }
+
+              private fun clearDtcCodes() {
+                  lifecycleScope.launch(Dispatchers.IO) {
+                      pollingJob?.cancel()
+                      delay(100)
+                      val res = requestMutByte(0xFC.toByte())
+                      withContext(Dispatchers.Main) {
+                          tvData.text = if (res != null) {
+                              "Команда сброса ошибок (0xFC) выполнена!\nВозврат к датчикам через 3 сек..."
+                          } else {
+                              "Ошибка при сбросе кодов.\nВозврат к датчикам через 3 сек..."
+                          }
+                      }
+                      delay(3000)
+                      startMutSession(skipInit = true)
+                  }
+              }
+
+              override fun onDestroy() {
+                  super.onDestroy()
+                  pollingJob?.cancel()
+                  try { unregisterReceiver(usbReceiver) } catch (e: Exception) {}
+                  try { serialPort?.close() } catch (e: Exception) {}
+              }
+          }
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.4'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Legnum-4G93-GDI-Diagnostic
+          path: app/build/outputs/apk/debug/app-debug.apk
