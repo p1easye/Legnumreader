@@ -13,17 +13,16 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Generate clean AndroidManifest.xml
+      - name: Fix AndroidManifest.xml
         run: |
-          mkdir -p app/src/main
-          cat << 'EOF' > app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
+          python3 -c '
+          xml = """<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://android.com">
               <uses-feature android:name="android.hardware.usb.host" android:required="true" />
               <application
                   android:allowBackup="true"
                   android:label="Legnum 4G93 GDI"
-                  android:theme="@android:style/Theme.DeviceDefault.Light.DarkActionBar">
+                  android:theme="@style/Theme.AppCompat.Light.DarkActionBar">
                   <activity
                       android:name=".MainActivity"
                       android:exported="true">
@@ -39,8 +38,11 @@ jobs:
                           android:resource="@xml/device_filter" />
                   </activity>
               </application>
-          </manifest>
-          EOF
+          </manifest>"""
+          import textwrap
+          with open("app/src/main/AndroidManifest.xml", "w", encoding="utf-8") as f:
+              f.write(textwrap.dedent(xml).strip())
+          '
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
