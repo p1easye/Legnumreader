@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest, Layout and Auto-Reconnect
+      - name: Fix Manifest, Layout and Mode Switch
         run: |
           python3 -c '
           d = chr(46)
@@ -75,6 +75,7 @@ jobs:
           class MainActivity : AppCompatActivity() {
               private val errHandler = CoroutineExceptionHandler { _, e -> runOnUiThread { tvStatus.text = "Сбой: " + e.message } }
               private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob() + errHandler)
+              @Volatile private var isDtcMode = false
               private lateinit var tvStatus"""
           kt = header + body
           kt = kt.replace("lifecycleScope.launch", "uiScope.launch")
@@ -93,14 +94,27 @@ jobs:
           kt = kt.replace("ByteArray(64)", "ByteArray(256)")
           kt = kt.replace("val buffer = ByteArray(2)", "val buffer = ByteArray(256)")
 
-          # При нажатии Датчики всегда делаем заново 5-baud init, если связь потерялась
-          kt = kt.replace("setOnClickListener { findAndRequestUsb() }", "setOnClickListener { if (serialPort != null) startMutSession(skipInit = false) else findAndRequestUsb() }")
-          kt = kt.replace("val byte1 = requestMutByte(0x11) ?: 0", "delay(250); serialPort?.read(ByteArray(256), 50); val byte1 = requestMutByte(0x00) ?: 0")
-          kt = kt.replace("val byte2 = requestMutByte(0x12) ?: 0", "val byte2 = requestMutByte(0x01) ?: 0")
-          kt = kt.replace("0x11=${byte1}, 0x12=${byte2}", "0x00=${byte1}, 0x01=${byte2}")
-          kt = kt.replace("delay(4000)\n            startMutSession(skipInit = true)", "")
-          kt = kt.replace("delay(4000)\n                      startMutSession(skipInit = true)", "")
-          kt = kt.replace("Возврат к датчикам через 4 сек...", "Нажмите «Датчики», чтобы вернуться к параметрам.")
+          # Переключение режимов без конфликта потоков
+          kt = kt.replace("setOnClickListener { findAndRequestUsb() }", "setOnClickListener { isDtcMode = false; if (serialPort == null) findAndRequestUsb() }")
+          kt = kt.replace("setOnClickListener { readDtcCodes() }", "setOnClickListener { isDtcMode = true; if (serialPort == null) findAndRequestUsb() }")
+
+          # Внутри основного цикла while (isActive) разделяем вывод датчиков и ошибок
+          loop_inject = """while (isActive) {
+                if (isDtcMode) {
+                    val b0 = requestMutByte(0x00) ?: 0
+                    val b1 = requestMutByte(0x01) ?: 0
+                    val codes = decodeMutDtc(b0, b1)
+                    val txt = buildString {
+                        append("=== КОДЫ НЕИСПРАВНОСТЕЙ (MUT-II) ===\\n\\n")
+                        if (codes.isEmpty()) append("Активных ошибок нет (00).\\n")
+                        else for (c in codes) append("• Код $c: ${gdiDtcMap.get(c) ?: "Код Mitsubishi"}\\n")
+                        append("\\nСырые байты: 0x00=$b0, 0x01=$b1\\n\\n(Нажмите «Датчики» для возврата)")
+                    }
+                    withContext(Dispatchers.Main) { tvData.text = txt }
+                    delay(400)
+                    continue
+                }"""
+          kt = kt.replace("while (isActive) {", loop_inject)
           open(kt_path, "w").write(kt)
           '
 
