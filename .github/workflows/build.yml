@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest, Layout and Seamless Tab Switch
+      - name: Scan DTC Registers for 4G93 GDI 1997
         run: |
           python3 -c '
           d = chr(46)
@@ -94,28 +94,34 @@ jobs:
           kt = kt.replace("ByteArray(64)", "ByteArray(256)")
           kt = kt.replace("val buffer = ByteArray(2)", "val buffer = ByteArray(256)")
 
-          # Обе кнопки переключают режим без убийства цикла, а при обрыве связи запускают init заново
           kt = kt.replace("setOnClickListener { findAndRequestUsb() }", "setOnClickListener { isDtcMode = false; tvData.text = \"Загрузка датчиков...\"; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
           kt = kt.replace("setOnClickListener { readDtcCodes() }", "setOnClickListener { isDtcMode = true; tvData.text = \"Чтение ошибок...\"; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
 
           loop_inject = """while (isActive) {
                 if (isDtcMode) {
-                    val b0 = requestMutByte(0x00)
-                    val b1 = requestMutByte(0x01)
-                    if (b0 == null || b1 == null) {
-                        withContext(Dispatchers.Main) { tvData.text = "Связь с ЭБУ потеряна, переподключение..." }
+                    val r00 = requestMutByte(0x00)
+                    val r01 = requestMutByte(0x01)
+                    if (r00 == null || r01 == null) {
+                        withContext(Dispatchers.Main) { tvData.text = "Переподключение к ЭБУ..." }
                         performFiveBaudInit()
                         continue
                     }
-                    val codes = decodeMutDtc(b0, b1)
+                    val r02 = requestMutByte(0x02) ?: -1
+                    val r03 = requestMutByte(0x03) ?: -1
+                    val r11 = requestMutByte(0x11) ?: -1
+                    val r12 = requestMutByte(0x12) ?: -1
+                    val r1e = requestMutByte(0x1E) ?: -1
+                    val r1f = requestMutByte(0x1F) ?: -1
                     val txt = buildString {
-                        append("=== КОДЫ НЕИСПРАВНОСТЕЙ (MUT-II) ===\\n\\n")
-                        if (codes.isEmpty()) append("Активных ошибок нет (00).\\n")
-                        else for (c in codes) append("• Код $c: ${gdiDtcMap.get(c) ?: "Код Mitsubishi"}\\n")
-                        append("\\nСырые байты: 0x00=$b0, 0x01=$b1\\n\\n(Нажмите «Датчики» для возврата)")
+                        append("=== ПОИСК РЕГИСТРОВ ОШИБОК ===\\n\\n")
+                        append("0x00 / 0x01 : $r00 / $r01\\n")
+                        append("0x02 / 0x03 : $r02 / $r03\\n")
+                        append("0x11 / 0x12 : $r11 / $r12\\n")
+                        append("0x1E / 0x1F : $r1e / $r1f\\n\\n")
+                        append("(При отсутствии ошибок оба числа равны 0)")
                     }
                     withContext(Dispatchers.Main) { tvData.text = txt }
-                    delay(150)
+                    delay(200)
                     continue
                 }"""
           kt = kt.replace("while (isActive) {", loop_inject)
