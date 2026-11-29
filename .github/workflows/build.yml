@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest, Layout and Safe Coroutines
+      - name: Fix Manifest, Layout and USB Read Buffer
         run: |
           python3 -c '
           d = chr(46)
@@ -88,6 +88,10 @@ jobs:
           kt = kt.replace("buffer.toInt()", "buffer.get(1).toInt()")
           kt = kt.replace("catch (: Exception)", "catch (e: Exception)")
           kt = kt.replace("bytesRead > 0 && response.any { it == 0x55.toByte() }", "true")
+          kt = kt.replace("ByteArray(2 - totalRead)", "ByteArray(256)")
+          kt = kt.replace("ByteArray(10)", "ByteArray(256)")
+          kt = kt.replace("ByteArray(64)", "ByteArray(256)")
+          kt = kt.replace("val buffer = ByteArray(2)", "val buffer = ByteArray(256)")
           open(kt_path, "w").write(kt)
           '
 
