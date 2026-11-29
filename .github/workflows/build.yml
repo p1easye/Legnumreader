@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest, Layout and Sensors Restart
+      - name: Fix Manifest, Layout and Seamless Tab Switch
         run: |
           python3 -c '
           d = chr(46)
@@ -94,14 +94,19 @@ jobs:
           kt = kt.replace("ByteArray(64)", "ByteArray(256)")
           kt = kt.replace("val buffer = ByteArray(2)", "val buffer = ByteArray(256)")
 
-          # Гарантированный запуск/перезапуск опроса при нажатии Датчики и Ошибки
-          kt = kt.replace("setOnClickListener { findAndRequestUsb() }", "setOnClickListener { isDtcMode = false; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
-          kt = kt.replace("setOnClickListener { readDtcCodes() }", "setOnClickListener { isDtcMode = true; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
+          # Обе кнопки переключают режим без убийства цикла, а при обрыве связи запускают init заново
+          kt = kt.replace("setOnClickListener { findAndRequestUsb() }", "setOnClickListener { isDtcMode = false; tvData.text = \"Загрузка датчиков...\"; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
+          kt = kt.replace("setOnClickListener { readDtcCodes() }", "setOnClickListener { isDtcMode = true; tvData.text = \"Чтение ошибок...\"; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
 
           loop_inject = """while (isActive) {
                 if (isDtcMode) {
-                    val b0 = requestMutByte(0x00) ?: 0
-                    val b1 = requestMutByte(0x01) ?: 0
+                    val b0 = requestMutByte(0x00)
+                    val b1 = requestMutByte(0x01)
+                    if (b0 == null || b1 == null) {
+                        withContext(Dispatchers.Main) { tvData.text = "Связь с ЭБУ потеряна, переподключение..." }
+                        performFiveBaudInit()
+                        continue
+                    }
                     val codes = decodeMutDtc(b0, b1)
                     val txt = buildString {
                         append("=== КОДЫ НЕИСПРАВНОСТЕЙ (MUT-II) ===\\n\\n")
@@ -110,7 +115,7 @@ jobs:
                         append("\\nСырые байты: 0x00=$b0, 0x01=$b1\\n\\n(Нажмите «Датчики» для возврата)")
                     }
                     withContext(Dispatchers.Main) { tvData.text = txt }
-                    delay(400)
+                    delay(150)
                     continue
                 }"""
           kt = kt.replace("while (isActive) {", loop_inject)
