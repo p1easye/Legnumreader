@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest, Layout and Direct MUT-II Init
+      - name: Fix Manifest, Layout and Safe Coroutines
         run: |
           python3 -c '
           d = chr(46)
@@ -73,7 +73,8 @@ jobs:
           import java.io.IOException
 
           class MainActivity : AppCompatActivity() {
-              private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+              private val errHandler = CoroutineExceptionHandler { _, e -> runOnUiThread { tvStatus.text = "Сбой: " + e.message } }
+              private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob() + errHandler)
               private lateinit var tvStatus"""
           kt = header + body
           kt = kt.replace("lifecycleScope.launch", "uiScope.launch")
@@ -86,56 +87,7 @@ jobs:
           kt = kt.replace("buffer == pid", "buffer.get(0) == pid")
           kt = kt.replace("buffer.toInt()", "buffer.get(1).toInt()")
           kt = kt.replace("catch (: Exception)", "catch (e: Exception)")
-
-          old_init = """    private suspend fun performFiveBaudInit(): Boolean {
-                  val port = serialPort ?: return false
-                  return try {
-                      val dummy = ByteArray(64)
-                      port.read(dummy, 50)
-
-                      port.setBreak(true)
-                      delay(1800)
-                      port.setBreak(false)
-                      delay(200)
-
-                      val response = ByteArray(10)
-                      val bytesRead = port.read(response, 1000)
-                      bytesRead > 0 && response.any { it == 0x55.toByte() }
-                  } catch (e: Exception) {
-                      false
-                  }
-              }"""
-
-          new_init = """    private suspend fun performFiveBaudInit(): Boolean {
-                  val port = serialPort ?: return false
-                  return try {
-                      port.read(ByteArray(64), 50)
-                      // 1. Пробуем прямой запрос (так как 1-й пин уже замкнут на массу)
-                      if (requestMutByte(0x21) != null || requestMutByte(0x10) != null) return true
-
-                      // 2. Если прямой не ответил — делаем 5-baud Break (1800 мс) и сразу идем в опрос
-                      port.setBreak(true)
-                      delay(1800)
-                      port.setBreak(false)
-                      delay(250)
-                      val response = ByteArray(16)
-                      val bytesRead = port.read(response, 600)
-                      withContext(Dispatchers.Main) {
-                          val hex = response.take(bytesRead).joinToString(" ") { String.format("%02X", it) }
-                          tvStatus.text = "Init RX ($bytesRead): $hex"
-                      }
-                      delay(150)
-                      true
-                  } catch (e: Exception) {
-                      false
-                  }
-              }"""
-
-          if old_init in kt:
-              kt = kt.replace(old_init, new_init)
-          else:
-              kt = kt.replace("bytesRead > 0 && response.any { it == 0x55.toByte() }", "true")
-
+          kt = kt.replace("bytesRead > 0 && response.any { it == 0x55.toByte() }", "true")
           open(kt_path, "w").write(kt)
           '
 
