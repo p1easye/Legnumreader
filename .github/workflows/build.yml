@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest, Layout and USB Read Buffer
+      - name: Fix Manifest, Layout and Hold DTC Screen
         run: |
           python3 -c '
           d = chr(46)
@@ -39,7 +39,7 @@ jobs:
               f"<LinearLayout xmlns:android=\"{s}\" android:layout_width=\"match_parent\" android:layout_height=\"match_parent\" android:orientation=\"vertical\" android:padding=\"16dp\">",
               "  <TextView android:id=\"@+id/tvStatus\" android:layout_width=\"match_parent\" android:layout_height=\"wrap_content\" android:text=\"Статус: Отключено\" android:textSize=\"16sp\" />",
               "  <LinearLayout android:layout_width=\"match_parent\" android:layout_height=\"wrap_content\" android:orientation=\"horizontal\">",
-              "    <Button android:id=\"@+id/btnConnect\" android:layout_width=\"0dp\" android:layout_height=\"wrap_content\" android:layout_weight=\"1\" android:text=\"Подключить\" />",
+              "    <Button android:id=\"@+id/btnConnect\" android:layout_width=\"0dp\" android:layout_height=\"wrap_content\" android:layout_weight=\"1\" android:text=\"Датчики\" />",
               "    <Button android:id=\"@+id/btnReadDtc\" android:layout_width=\"0dp\" android:layout_height=\"wrap_content\" android:layout_weight=\"1\" android:text=\"Ошибки\" />",
               "    <Button android:id=\"@+id/btnClearDtc\" android:layout_width=\"0dp\" android:layout_height=\"wrap_content\" android:layout_weight=\"1\" android:text=\"Сброс\" />",
               "  </LinearLayout>",
@@ -92,6 +92,12 @@ jobs:
           kt = kt.replace("ByteArray(10)", "ByteArray(256)")
           kt = kt.replace("ByteArray(64)", "ByteArray(256)")
           kt = kt.replace("val buffer = ByteArray(2)", "val buffer = ByteArray(256)")
+
+          # Убираем автозакрытие окна ошибок и добавляем быстрый возврат по первой кнопке
+          kt = kt.replace("findAndRequestUsb()", "if (serialPort != null) startMutSession(skipInit = true) else findAndRequestUsb()")
+          kt = kt.replace("delay(4000)\n            startMutSession(skipInit = true)", "")
+          kt = kt.replace("delay(4000)\n                      startMutSession(skipInit = true)", "")
+          kt = kt.replace("Возврат к датчикам через 4 сек...", "Нажмите «Датчики», чтобы вернуться к параметрам.")
           open(kt_path, "w").write(kt)
           '
 
