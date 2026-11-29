@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest, Layout and Mode Switch
+      - name: Fix Manifest, Layout and Sensors Restart
         run: |
           python3 -c '
           d = chr(46)
@@ -94,11 +94,10 @@ jobs:
           kt = kt.replace("ByteArray(64)", "ByteArray(256)")
           kt = kt.replace("val buffer = ByteArray(2)", "val buffer = ByteArray(256)")
 
-          # Переключение режимов без конфликта потоков
-          kt = kt.replace("setOnClickListener { findAndRequestUsb() }", "setOnClickListener { isDtcMode = false; if (serialPort == null) findAndRequestUsb() }")
-          kt = kt.replace("setOnClickListener { readDtcCodes() }", "setOnClickListener { isDtcMode = true; if (serialPort == null) findAndRequestUsb() }")
+          # Гарантированный запуск/перезапуск опроса при нажатии Датчики и Ошибки
+          kt = kt.replace("setOnClickListener { findAndRequestUsb() }", "setOnClickListener { isDtcMode = false; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
+          kt = kt.replace("setOnClickListener { readDtcCodes() }", "setOnClickListener { isDtcMode = true; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
 
-          # Внутри основного цикла while (isActive) разделяем вывод датчиков и ошибок
           loop_inject = """while (isActive) {
                 if (isDtcMode) {
                     val b0 = requestMutByte(0x00) ?: 0
