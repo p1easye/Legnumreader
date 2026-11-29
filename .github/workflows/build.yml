@@ -78,6 +78,7 @@ jobs:
           kt = header + body
           kt = kt.replace("lifecycleScope.launch", "uiScope.launch")
           kt = kt.replace("RECEIVER_NOT_EXPORTED", "RECEIVER_EXPORTED")
+          kt = kt.replace("Intent(ACTION_USB_PERMISSION)", "Intent(ACTION_USB_PERMISSION).setPackage(packageName)")
           kt = kt.replace("): ArrayList {", "): ArrayList<Int> {").replace("= ArrayList()", "= ArrayList<Int>()")
           kt = kt.replace("): List {", "): List<Int> {").replace("= mutableListOf()", "= mutableListOf<Int>()")
           kt = kt.replace("val device = drivers.device", "val device = drivers.first().device")
