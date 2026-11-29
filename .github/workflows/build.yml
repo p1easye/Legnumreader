@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Fix Manifest, Layout and Hold DTC Screen
+      - name: Fix Manifest, Layout and Clean DTC Read
         run: |
           python3 -c '
           d = chr(46)
@@ -93,8 +93,11 @@ jobs:
           kt = kt.replace("ByteArray(64)", "ByteArray(256)")
           kt = kt.replace("val buffer = ByteArray(2)", "val buffer = ByteArray(256)")
 
-          # Убираем автозакрытие окна ошибок и добавляем быстрый возврат по первой кнопке
           kt = kt.replace("findAndRequestUsb()", "if (serialPort != null) startMutSession(skipInit = true) else findAndRequestUsb()")
+          kt = kt.replace("pollingJob?.cancel()", "pollingJob?.cancelAndJoin()")
+          kt = kt.replace("val byte1 = requestMutByte(0x11) ?: 0", "serialPort?.read(ByteArray(256), 50); val byte1 = requestMutByte(0x00) ?: 0")
+          kt = kt.replace("val byte2 = requestMutByte(0x12) ?: 0", "val byte2 = requestMutByte(0x01) ?: 0")
+          kt = kt.replace("0x11=${byte1}, 0x12=${byte2}", "0x00=${byte1}, 0x01=${byte2}")
           kt = kt.replace("delay(4000)\n            startMutSession(skipInit = true)", "")
           kt = kt.replace("delay(4000)\n                      startMutSession(skipInit = true)", "")
           kt = kt.replace("Возврат к датчикам через 4 сек...", "Нажмите «Датчики», чтобы вернуться к параметрам.")
