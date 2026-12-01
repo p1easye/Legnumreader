@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Step 1 - Fix AT Switch and Buttons
+      - name: Step 2 - Scan Unified ECU AT Registers
         run: |
           python3 -c '
           d = chr(46)
@@ -59,7 +59,6 @@ jobs:
               private val err = CoroutineExceptionHandler { _, e -> runOnUiThread { tvStatus.text = "Сбой: " + e.message } }
               private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob() + err)
               @Volatile private var mode = 0
-              @Volatile private var curEcu = -1
               private lateinit var tvStatus"""
           kt = header + body
           kt = kt.replace("lifecycleScope.launch", "uiScope.launch")
@@ -85,24 +84,14 @@ jobs:
 
           btns = """findViewById<Button>(R.id.btnConnect).setOnClickListener { mode = 0; tvData.text = "Загрузка ДВС..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }
                   findViewById<Button>(R.id.btnReadDtc).setOnClickListener { mode = 1; tvData.text = "Проверка ошибок..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }
-                  findViewById<Button>(R.id.btnAt).setOnClickListener { mode = 2; tvData.text = "Переключение на АКПП (3 сек)..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }"""
+                  findViewById<Button>(R.id.btnAt).setOnClickListener { mode = 2; tvData.text = "Сканирование АКПП..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }"""
           kt = kt.replace("findViewById<Button>(R.id.btnConnect).setOnClickListener { findAndRequestUsb() }", btns)
           kt = kt.replace("findViewById<Button>(R.id.btnReadDtc).setOnClickListener { readDtcCodes() }", "")
 
-          init_fn = """if (curEcu != -1) { port.write(byteArrayOf(0xFF.toByte()), 100); delay(2500) }
-                  val dummy = ByteArray(256); port.read(dummy, 50)
-                  val addr = if (mode == 2) 0x01 else 0x00
-                  curEcu = addr
-                  port.setBreak(true); delay(200)
-                  for (b in 0..7) { port.setBreak(((addr shr b) and 1) == 0); delay(200) }
-                  port.setBreak(false); delay(250)"""
-          kt = kt.replace("val dummy = ByteArray(256)\n            port.read(dummy, 50)\n\n            // FT232RL аппаратно удерживает линию Tx в 0 ровно 1800 мс (адрес 0x00 на 5 бод)\n            port.setBreak(true)\n            delay(1800)\n            port.setBreak(false)\n            delay(200)", init_fn)
-
           loop_inject = """while (isActive) {
-                val need = if (mode == 2) 0x01 else 0x00
-                if (curEcu != need) { performFiveBaudInit(); continue }
                 if (mode == 1) {
-                    val b22 = requestMutByte(0x22) ?: continue
+                    val b22 = requestMutByte(0x22)
+                    if (b22 == null) { performFiveBaudInit(); continue }
                     val bits = listOf(21, 14, 13, 12, 11, 25, 24, 22)
                     val found = ArrayList<Int>()
                     for (i in 0..7) if ((b22 and (1 shl i)) != 0) found.add(bits.get(i))
@@ -116,16 +105,17 @@ jobs:
                     delay(300); continue
                 }
                 if (mode == 2) {
-                    val atf = requestMutByte(0x10) ?: continue
-                    val inR = requestMutByte(0x21) ?: 0; val outR = requestMutByte(0x22) ?: 0; val gr = requestMutByte(0x14) ?: 0; val e0 = requestMutByte(0x00) ?: 0; val e1 = requestMutByte(0x01) ?: 0
-                    val txt = buildString {
-                        append("=== АКПП INVECS-II ===\\n\\nТемп. масла ATF : ${atf - 40} °C\\n")
-                        append(String.format("Входной вал     : %.0f об/мин\\n", inR * 31.25))
-                        append(String.format("Выходной вал    : %.0f об/мин\\n", outR * 31.25))
-                        append("Передача/Селект.: $gr\\n\\nОшибки АКПП (0x00/0x01): $e0 / $e1")
+                    val test = requestMutByte(0x40)
+                    if (test == null) { performFiveBaudInit(); continue }
+                    val sbAt = StringBuilder("=== КАРТА АКПП (0x40..0x57) ===\\nПереключите P -> R -> N -> D:\\n\\n")
+                    for (a in 0x40..0x57) {
+                        val v = requestMutByte(a.toByte()) ?: -1
+                        sbAt.append(String.format("0x%02X = %d   ", a, v))
+                        if (a % 2 == 1) sbAt.append("\\n")
+                        delay(8)
                     }
-                    withContext(Dispatchers.Main) { tvData.text = txt }
-                    delay(200); continue
+                    withContext(Dispatchers.Main) { tvData.text = sbAt.toString() }
+                    delay(400); continue
                 }"""
           kt = kt.replace("while (isActive) {", loop_inject)
           open(kt_path, "w").write(kt)
