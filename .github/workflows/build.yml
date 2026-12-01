@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Step 2 - Scan Unified ECU AT Registers
+      - name: Update AT Tab Registers
         run: |
           python3 -c '
           d = chr(46)
@@ -84,7 +84,7 @@ jobs:
 
           btns = """findViewById<Button>(R.id.btnConnect).setOnClickListener { mode = 0; tvData.text = "Загрузка ДВС..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }
                   findViewById<Button>(R.id.btnReadDtc).setOnClickListener { mode = 1; tvData.text = "Проверка ошибок..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }
-                  findViewById<Button>(R.id.btnAt).setOnClickListener { mode = 2; tvData.text = "Сканирование АКПП..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }"""
+                  findViewById<Button>(R.id.btnAt).setOnClickListener { mode = 2; tvData.text = "Диагностика АКПП..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }"""
           kt = kt.replace("findViewById<Button>(R.id.btnConnect).setOnClickListener { findAndRequestUsb() }", btns)
           kt = kt.replace("findViewById<Button>(R.id.btnReadDtc).setOnClickListener { readDtcCodes() }", "")
 
@@ -96,26 +96,30 @@ jobs:
                     val found = ArrayList<Int>()
                     for (i in 0..7) if ((b22 and (1 shl i)) != 0) found.add(bits.get(i))
                     val txt = buildString {
-                        append("=== ДИАГНОСТИКА ДВС ===\\n\\n")
-                        if (found.isEmpty()) append("Активных ошибок нет (00).\\n")
+                        append("=== ОШИБКИ ДВС (4G93 GDI) ===\\n\\n")
+                        if (found.isEmpty()) append("Активных ошибок нет (00).\\nДвигатель исправен.\\n")
                         else for (c in found) append("• Код $c: ${gdiDtcMap.get(c) ?: "Ошибка"}\\n")
-                        append("\\nРегистр 0x22: $b22")
+                        append("\\nРегистр ошибок (0x22): $b22")
                     }
                     withContext(Dispatchers.Main) { tvData.text = txt }
                     delay(300); continue
                 }
                 if (mode == 2) {
-                    val test = requestMutByte(0x40)
-                    if (test == null) { performFiveBaudInit(); continue }
-                    val sbAt = StringBuilder("=== КАРТА АКПП (0x40..0x57) ===\\nПереключите P -> R -> N -> D:\\n\\n")
-                    for (a in 0x40..0x57) {
+                    val sw1e = requestMutByte(0x1E)
+                    if (sw1e == null) { performFiveBaudInit(); continue }
+                    val isPn = (sw1e and 16) != 0
+                    val sbAt = StringBuilder("=== ДИАГНОСТИКА АКПП ===\\n\\n")
+                    sbAt.append("Режим селектора: ${if (isPn) "Паркинг / Нейтраль (P/N)" else "Движение (D / R)"}\\n")
+                    sbAt.append("Регистр концевиков (0x1E): $sw1e\\n\\n")
+                    sbAt.append("Регистры АКПП (0x58..0x6B):\\n")
+                    for (a in 0x58..0x6B) {
                         val v = requestMutByte(a.toByte()) ?: -1
                         sbAt.append(String.format("0x%02X = %d   ", a, v))
                         if (a % 2 == 1) sbAt.append("\\n")
                         delay(8)
                     }
                     withContext(Dispatchers.Main) { tvData.text = sbAt.toString() }
-                    delay(400); continue
+                    delay(300); continue
                 }"""
           kt = kt.replace("while (isActive) {", loop_inject)
           open(kt_path, "w").write(kt)
