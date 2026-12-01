@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Update AT Tab Registers
+      - name: Final Clean App Build
         run: |
           python3 -c '
           d = chr(46)
@@ -107,19 +107,19 @@ jobs:
                 if (mode == 2) {
                     val sw1e = requestMutByte(0x1E)
                     if (sw1e == null) { performFiveBaudInit(); continue }
+                    val rpm = requestMutByte(0x21) ?: 0
+                    val bat = requestMutByte(0x14) ?: 0
+                    val atErr = requestMutByte(0x5C) ?: 0
                     val isPn = (sw1e and 16) != 0
-                    val sbAt = StringBuilder("=== ДИАГНОСТИКА АКПП ===\\n\\n")
-                    sbAt.append("Режим селектора: ${if (isPn) "Паркинг / Нейтраль (P/N)" else "Движение (D / R)"}\\n")
-                    sbAt.append("Регистр концевиков (0x1E): $sw1e\\n\\n")
-                    sbAt.append("Регистры АКПП (0x58..0x6B):\\n")
-                    for (a in 0x58..0x6B) {
-                        val v = requestMutByte(a.toByte()) ?: -1
-                        sbAt.append(String.format("0x%02X = %d   ", a, v))
-                        if (a % 2 == 1) sbAt.append("\\n")
-                        delay(8)
+                    val txt = buildString {
+                        append("=== АКПП INVECS-II (4G93 GDI) ===\\n\\n")
+                        append("Положение селектора : ${if (isPn) "Паркинг / Нейтраль (P/N)" else "Движение (D / R)"}\\n")
+                        append(String.format("Обороты (RPM)       : %.0f об/мин\\n", rpm * 31.25))
+                        append(String.format("Питание соленоидов  : %.2f В\\n\\n", bat * 0.0733))
+                        append("Статус ошибок АКПП  : ${if (atErr == 0) "Ошибок нет (00)" else "Код ошибки: $atErr"}\\n")
                     }
-                    withContext(Dispatchers.Main) { tvData.text = sbAt.toString() }
-                    delay(300); continue
+                    withContext(Dispatchers.Main) { tvData.text = txt }
+                    delay(250); continue
                 }"""
           kt = kt.replace("while (isActive) {", loop_inject)
           open(kt_path, "w").write(kt)
