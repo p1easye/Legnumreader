@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Stage 1 - Add GDI Pressure
+      - name: Stage 2 - Add AT Diagnostics
         run: |
           python3 -c '
           d = chr(46)
@@ -28,11 +28,12 @@ jobs:
           </manifest>""")
 
           open("app/src/main/res/layout/activity_main.xml", "w").write(f"""<?xml version="1.0" encoding="utf-8"?>
-          <LinearLayout xmlns:android="{s}" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="16dp">
+          <LinearLayout xmlns:android="{s}" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp">
             <TextView android:id="@+id/tvStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Статус: Отключено" android:textSize="16sp" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-              <Button android:id="@+id/btnConnect" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Датчики" />
+              <Button android:id="@+id/btnConnect" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="ДВС" />
               <Button android:id="@+id/btnReadDtc" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Ошибки" />
+              <Button android:id="@+id/btnAt" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="АКПП" />
               <Button android:id="@+id/btnClearDtc" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Сброс" />
             </LinearLayout>
             <ScrollView android:layout_width="match_parent" android:layout_height="match_parent">
@@ -57,7 +58,8 @@ jobs:
           class MainActivity : AppCompatActivity() {
               private val errHandler = CoroutineExceptionHandler { _, e -> runOnUiThread { tvStatus.text = "Сбой: " + e.message } }
               private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob() + errHandler)
-              @Volatile private var isDtcMode = false
+              @Volatile private var mode = 0
+              @Volatile private var curEcu = -1
               private lateinit var tvStatus"""
           kt = header + body
           kt = kt.replace("lifecycleScope.launch", "uiScope.launch")
@@ -77,29 +79,55 @@ jobs:
           kt = kt.replace("val buffer = ByteArray(2)", "val buffer = ByteArray(256)")
 
           kt = kt.replace("AIR_TEMP(0x3A, \"Темп. воздуха\", \"°C\", { it - 40.0 }),", "AIR_TEMP(0x33, \"Темп. воздуха\", \"°C\", { it.toDouble() }),")
-          kt = kt.replace("FUEL_PRESSURE(0x14, \"Давление ТНВД\", \"МПа\", { it * 0.0195 }),", "BATTERY_V(0x14, \"Напряжение АКБ\", \"В\", { it * 0.0733 }),\n        GDI_PRESS(0x3A, \"Давление ТНВД\", \"МПа\", { (it - 78) * 0.1 }),")
+          kt = kt.replace("FUEL_PRESSURE(0x14, \"Давление ТНВД\", \"МПа\", { it * 0.0195 }),", "BATTERY_V(0x14, \"Напряжение АКБ\", \"В\", { it * 0.0733 }),")
           kt = kt.replace("FUEL_TRIM_LOW(0x0C,", "FUEL_TRIM_LOW(0x0A,")
           kt = kt.replace("FUEL_TRIM_MID(0x0D,", "FUEL_TRIM_MID(0x0B,")
 
-          kt = kt.replace("setOnClickListener { findAndRequestUsb() }", "setOnClickListener { isDtcMode = false; tvData.text = \"Загрузка датчиков...\"; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
-          kt = kt.replace("setOnClickListener { readDtcCodes() }", "setOnClickListener { isDtcMode = true; tvData.text = \"Проверка ошибок...\"; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
+          btns = """findViewById<Button>(R.id.btnConnect).setOnClickListener { mode = 0; tvData.text = "Загрузка ДВС..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }
+                  findViewById<Button>(R.id.btnReadDtc).setOnClickListener { mode = 1; tvData.text = "Проверка ошибок..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }
+                  findViewById<Button>(R.id.btnAt).setOnClickListener { mode = 2; tvData.text = "Подключение к АКПП..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }"""
+          kt = kt.replace("findViewById<Button>(R.id.btnConnect).setOnClickListener { findAndRequestUsb() }", btns)
+          kt = kt.replace("findViewById<Button>(R.id.btnReadDtc).setOnClickListener { readDtcCodes() }", "")
+
+          init_fn = """val dummy = ByteArray(256); port.read(dummy, 50)
+                  val addr = if (mode == 2) 0x01 else 0x00
+                  curEcu = addr
+                  port.setBreak(true); delay(200)
+                  for (b in 0..7) { port.setBreak(((addr shr b) and 1) == 0); delay(200) }
+                  port.setBreak(false); delay(250)"""
+          kt = kt.replace("val dummy = ByteArray(256)\n            port.read(dummy, 50)\n\n            // FT232RL аппаратно удерживает линию Tx в 0 ровно 1800 мс (адрес 0x00 на 5 бод)\n            port.setBreak(true)\n            delay(1800)\n            port.setBreak(false)\n            delay(200)", init_fn)
 
           loop_inject = """while (isActive) {
-                if (isDtcMode) {
+                val need = if (mode == 2) 0x01 else 0x00
+                if (curEcu != need) { performFiveBaudInit(); continue }
+                if (mode == 1) {
                     val b22 = requestMutByte(0x22)
-                    if (b22 == null) { withContext(Dispatchers.Main) { tvData.text = "Переподключение..." }; performFiveBaudInit(); continue }
-                    val bitCodes22 = listOf(21, 14, 13, 12, 11, 25, 24, 22)
+                    if (b22 == null) { curEcu = -1; continue }
+                    val bits = listOf(21, 14, 13, 12, 11, 25, 24, 22)
                     val found = ArrayList<Int>()
-                    for (i in 0..7) if ((b22 and (1 shl i)) != 0) found.add(bitCodes22.get(i))
+                    for (i in 0..7) if ((b22 and (1 shl i)) != 0) found.add(bits.get(i))
                     val txt = buildString {
-                        append("=== ДИАГНОСТИКА ЭБУ 4G93 GDI ===\\n\\n")
-                        if (found.isEmpty()) append("Активных ошибок нет (00).\\nДвигатель в норме.\\n")
-                        else for (c in found) append("• Код $c: ${gdiDtcMap.get(c) ?: "Ошибка датчика"}\\n")
-                        append("\\nРегистр ошибок (0x22): $b22\\n")
+                        append("=== ДИАГНОСТИКА ДВС ===\\n\\n")
+                        if (found.isEmpty()) append("Активных ошибок нет (00).\\n")
+                        else for (c in found) append("• Код $c: ${gdiDtcMap.get(c) ?: "Ошибка"}\\n")
+                        append("\\nРегистр 0x22: $b22")
                     }
                     withContext(Dispatchers.Main) { tvData.text = txt }
-                    delay(300)
-                    continue
+                    delay(300); continue
+                }
+                if (mode == 2) {
+                    val atf = requestMutByte(0x10)
+                    if (atf == null) { curEcu = -1; withContext(Dispatchers.Main) { tvData.text = "Ожидание ответа АКПП (0x01)..." }; delay(500); continue }
+                    val inR = requestMutByte(0x21) ?: 0; val outR = requestMutByte(0x22) ?: 0; val gr = requestMutByte(0x14) ?: 0; val e0 = requestMutByte(0x00) ?: 0; val e1 = requestMutByte(0x01) ?: 0
+                    val txt = buildString {
+                        append("=== АКПП INVECS-II ===\\n\\n")
+                        append("Темп. масла ATF : ${atf - 40} °C\\n")
+                        append(String.format("Входной вал     : %.0f об/мин\\n", inR * 31.25))
+                        append(String.format("Выходной вал    : %.0f об/мин\\n", outR * 31.25))
+                        append("Передача/Селект.: $gr\\n\\nОшибки АКПП (0x00/0x01): $e0 / $e1")
+                    }
+                    withContext(Dispatchers.Main) { tvData.text = txt }
+                    delay(200); continue
                 }"""
           kt = kt.replace("while (isActive) {", loop_inject)
           open(kt_path, "w").write(kt)
