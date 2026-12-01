@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Stage 2 - Add AT Diagnostics
+      - name: Step 1 - Fix AT Switch and Buttons
         run: |
           python3 -c '
           d = chr(46)
@@ -31,10 +31,10 @@ jobs:
           <LinearLayout xmlns:android="{s}" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp">
             <TextView android:id="@+id/tvStatus" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Статус: Отключено" android:textSize="16sp" />
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-              <Button android:id="@+id/btnConnect" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="ДВС" />
-              <Button android:id="@+id/btnReadDtc" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Ошибки" />
-              <Button android:id="@+id/btnAt" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="АКПП" />
-              <Button android:id="@+id/btnClearDtc" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Сброс" />
+              <Button android:id="@+id/btnConnect" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:padding="4dp" android:text="ДВС" android:textSize="12sp" />
+              <Button android:id="@+id/btnReadDtc" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:padding="4dp" android:text="Ошибки" android:textSize="12sp" />
+              <Button android:id="@+id/btnAt" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:padding="4dp" android:text="АКПП" android:textSize="12sp" />
+              <Button android:id="@+id/btnClearDtc" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:padding="4dp" android:text="Сброс" android:textSize="12sp" />
             </LinearLayout>
             <ScrollView android:layout_width="match_parent" android:layout_height="match_parent">
               <TextView android:id="@+id/tvData" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ожидание..." />
@@ -56,8 +56,8 @@ jobs:
           import java.io.IOException
 
           class MainActivity : AppCompatActivity() {
-              private val errHandler = CoroutineExceptionHandler { _, e -> runOnUiThread { tvStatus.text = "Сбой: " + e.message } }
-              private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob() + errHandler)
+              private val err = CoroutineExceptionHandler { _, e -> runOnUiThread { tvStatus.text = "Сбой: " + e.message } }
+              private val uiScope = CoroutineScope(Dispatchers.Main + SupervisorJob() + err)
               @Volatile private var mode = 0
               @Volatile private var curEcu = -1
               private lateinit var tvStatus"""
@@ -85,11 +85,12 @@ jobs:
 
           btns = """findViewById<Button>(R.id.btnConnect).setOnClickListener { mode = 0; tvData.text = "Загрузка ДВС..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }
                   findViewById<Button>(R.id.btnReadDtc).setOnClickListener { mode = 1; tvData.text = "Проверка ошибок..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }
-                  findViewById<Button>(R.id.btnAt).setOnClickListener { mode = 2; tvData.text = "Подключение к АКПП..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }"""
+                  findViewById<Button>(R.id.btnAt).setOnClickListener { mode = 2; tvData.text = "Переключение на АКПП (3 сек)..."; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }"""
           kt = kt.replace("findViewById<Button>(R.id.btnConnect).setOnClickListener { findAndRequestUsb() }", btns)
           kt = kt.replace("findViewById<Button>(R.id.btnReadDtc).setOnClickListener { readDtcCodes() }", "")
 
-          init_fn = """val dummy = ByteArray(256); port.read(dummy, 50)
+          init_fn = """if (curEcu != -1) { port.write(byteArrayOf(0xFF.toByte()), 100); delay(2500) }
+                  val dummy = ByteArray(256); port.read(dummy, 50)
                   val addr = if (mode == 2) 0x01 else 0x00
                   curEcu = addr
                   port.setBreak(true); delay(200)
@@ -101,8 +102,7 @@ jobs:
                 val need = if (mode == 2) 0x01 else 0x00
                 if (curEcu != need) { performFiveBaudInit(); continue }
                 if (mode == 1) {
-                    val b22 = requestMutByte(0x22)
-                    if (b22 == null) { curEcu = -1; continue }
+                    val b22 = requestMutByte(0x22) ?: continue
                     val bits = listOf(21, 14, 13, 12, 11, 25, 24, 22)
                     val found = ArrayList<Int>()
                     for (i in 0..7) if ((b22 and (1 shl i)) != 0) found.add(bits.get(i))
@@ -116,12 +116,10 @@ jobs:
                     delay(300); continue
                 }
                 if (mode == 2) {
-                    val atf = requestMutByte(0x10)
-                    if (atf == null) { curEcu = -1; withContext(Dispatchers.Main) { tvData.text = "Ожидание ответа АКПП (0x01)..." }; delay(500); continue }
+                    val atf = requestMutByte(0x10) ?: continue
                     val inR = requestMutByte(0x21) ?: 0; val outR = requestMutByte(0x22) ?: 0; val gr = requestMutByte(0x14) ?: 0; val e0 = requestMutByte(0x00) ?: 0; val e1 = requestMutByte(0x01) ?: 0
                     val txt = buildString {
-                        append("=== АКПП INVECS-II ===\\n\\n")
-                        append("Темп. масла ATF : ${atf - 40} °C\\n")
+                        append("=== АКПП INVECS-II ===\\n\\nТемп. масла ATF : ${atf - 40} °C\\n")
                         append(String.format("Входной вал     : %.0f об/мин\\n", inR * 31.25))
                         append(String.format("Выходной вал    : %.0f об/мин\\n", outR * 31.25))
                         append("Передача/Селект.: $gr\\n\\nОшибки АКПП (0x00/0x01): $e0 / $e1")
