@@ -13,7 +13,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Find Zero DTC Registers
+      - name: Final Calibration 4G93 GDI 1997
         run: |
           python3 -c '
           d = chr(46)
@@ -94,26 +94,36 @@ jobs:
           kt = kt.replace("ByteArray(64)", "ByteArray(256)")
           kt = kt.replace("val buffer = ByteArray(2)", "val buffer = ByteArray(256)")
 
+          # Полная калибровка PID под 4G93 GDI 1997
+          kt = kt.replace("AIR_TEMP(0x3A, \"Темп. воздуха\", \"°C\", { it - 40.0 }),", "AIR_TEMP(0x33, \"Темп. воздуха\", \"°C\", { it.toDouble() }),")
+          kt = kt.replace("FUEL_PRESSURE(0x14, \"Давление ТНВД\", \"МПа\", { it * 0.0195 }),", "BATTERY_V(0x14, \"Напряжение АКБ\", \"В\", { it * 0.0733 }),\n        GDI_PRESS_3E(0x3E, \"ТНВД GDI (3E)\", \"МПа\", { it * 0.0195 }),\n        GDI_PRESS_42(0x42, \"ТНВД GDI (42)\", \"МПа\", { it * 0.0195 }),")
+          kt = kt.replace("FUEL_TRIM_LOW(0x0C,", "FUEL_TRIM_LOW(0x0A,")
+          kt = kt.replace("FUEL_TRIM_MID(0x0D,", "FUEL_TRIM_MID(0x0B,")
+
           kt = kt.replace("setOnClickListener { findAndRequestUsb() }", "setOnClickListener { isDtcMode = false; tvData.text = \"Загрузка датчиков...\"; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
-          kt = kt.replace("setOnClickListener { readDtcCodes() }", "setOnClickListener { isDtcMode = true; tvData.text = \"Сканирование памяти ЭБУ...\"; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
+          kt = kt.replace("setOnClickListener { readDtcCodes() }", "setOnClickListener { isDtcMode = true; tvData.text = \"Проверка ошибок...\"; if (serialPort == null) findAndRequestUsb() else if (pollingJob?.isActive != true) startMutSession(skipInit = false) }")
 
           loop_inject = """while (isActive) {
                 if (isDtcMode) {
-                    val testAddrs = listOf(0x04, 0x05, 0x08, 0x09, 0x0A, 0x0B, 0x20, 0x22, 0x23, 0x25, 0x27, 0x28, 0x30, 0x31, 0x32, 0x33)
-                    val first = requestMutByte(0x04)
-                    if (first == null) {
+                    val b22 = requestMutByte(0x22)
+                    if (b22 == null) {
                         withContext(Dispatchers.Main) { tvData.text = "Переподключение к ЭБУ..." }
                         performFiveBaudInit()
                         continue
                     }
-                    val sbDtc = StringBuilder("=== КАРТА ПАМЯТИ ЭБУ (0x04..0x33) ===\\n\\n")
-                    for (addr in testAddrs) {
-                        val v = requestMutByte(addr.toByte()) ?: -1
-                        sbDtc.append(String.format("0x%02X = %d\\n", addr, v))
-                        delay(10)
+                    val r3e = requestMutByte(0x3E) ?: -1
+                    val r42 = requestMutByte(0x42) ?: -1
+                    val codes = decodeMutDtc(b22, 0)
+                    val txt = buildString {
+                        append("=== ДИАГНОСТИКА ОШИБОК (4G93 GDI) ===\\n\\n")
+                        if (codes.isEmpty()) append("Активных ошибок нет (00).\\n")
+                        else for (c in codes) append("• Код $c: ${gdiDtcMap.get(c) ?: "Код Mitsubishi"}\\n")
+                        append("\\nРегистр активных ошибок (0x22): $b22\\n")
+                        append("Сырой ТНВД (0x3E / 0x42): $r3e / $r42\\n\\n")
+                        append("(Нажмите «Датчики» для возврата)")
                     }
-                    withContext(Dispatchers.Main) { tvData.text = sbDtc.toString() }
-                    delay(500)
+                    withContext(Dispatchers.Main) { tvData.text = txt }
+                    delay(300)
                     continue
                 }"""
           kt = kt.replace("while (isActive) {", loop_inject)
